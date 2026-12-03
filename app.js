@@ -222,7 +222,7 @@ function budgetMediaLabel(name){return {meta:'Meta',google:'Google',chatgpt:'Cha
 function budgetSummary(rs,targets,month){
  const t=targets[month],media=t?Object.keys(t):['meta','google'];
  const selected=rs.filter(r=>r.date.slice(0,7)===month&&media.includes(budgetMediaKey(r.media)));
- const spent=selected.reduce((sum,r)=>sum+r.cost,0),complete=!!t&&media.length>0&&media.every(m=>t[m]!=null),target=complete?media.reduce((sum,m)=>sum+t[m],0):null;
+ const spent=selected.reduce((sum,r)=>sum+r.cost,0),configured=media.filter(m=>t?.[m]!=null),target=configured.length?configured.reduce((sum,m)=>sum+t[m],0):null;
  return {spent,target,rate:target>0?spent/target*100:null,media,latest:media.map(m=>{const ds=selected.filter(r=>budgetMediaKey(r.media)===m).map(r=>r.date).sort();return budgetMediaLabel(m)+': '+(ds.at(-1)||'RAW 데이터 없음')}).join(' / ')};
 }
 function drawBudget(){
@@ -236,8 +236,8 @@ function drawBudget(){
  $('budgetFill').classList.toggle('over',z.rate>100);
  $('budgetProgress').setAttribute('aria-valuenow',String(Math.min(100,z.rate||0)));
  $('budgetProgress').setAttribute('aria-valuetext',z.rate==null?'목표 미설정 또는 목표 0원':z.rate.toFixed(2)+'%');
- $('budgetRemaining').textContent=z.target==null?'Budget 시트의 매체별 목표를 모두 입력해주세요.':z.spent>z.target?'예산 초과 '+num(z.spent-z.target)+'원':'남은 예산 '+num(z.target-z.spent)+'원';
- $('budgetBasis').textContent=month+' 월 전체 · '+z.latest+' · 상단 기간·매체·상품 필터와 별도 집계 · 공통 목표: '+budgetInfo+(t?' · '+Object.entries(t).map(([m,v])=>budgetMediaLabel(m)+' '+(v==null?'미설정':num(v)+'원')).join(' / '):'');
+ $('budgetRemaining').textContent=z.target==null?'Budget 시트에 해당 월 목표를 입력해주세요.':z.spent>z.target?'예산 초과 '+num(z.spent-z.target)+'원':'남은 예산 '+num(z.target-z.spent)+'원';
+ $('budgetBasis').textContent=month+' 월 전체 · '+z.latest+' · 상단 기간·매체·상품 필터와 별도 집계 · 공통 목표: '+budgetInfo+(t?' · '+Object.entries(t).map(([m,v])=>budgetMediaLabel(m)+' '+(v==null?'미입력':num(v)+'원')).join(' / '):'');
 }
 function parseBudgetTable(table){
  const headers=table.cols.map(c=>String(c.label||'').trim()),monthIndex=headers.findIndex(h=>h.toLowerCase()==='month');
