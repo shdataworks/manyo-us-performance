@@ -169,23 +169,25 @@ const DASHBOARD_FEED_URL = "https://script.google.com/macros/s/AKfycbw8kVr6wgh_7
 const DEPLOYED_BUDGET = [["month","meta","google","Chat GPT","Criteo"],["2026-10",10000000,2000000,"",""],["2026-11",50000000,10000000,10000000,5000000],["2026-12","","","",""]];
 async function readDashboardFeed(dataset) {
   if (!DASHBOARD_FEED_URL) throw Error('실시간 연결 준비 중');
-  const url = new URL(DASHBOARD_FEED_URL);
-  url.searchParams.set('dataset', dataset);
-  url.searchParams.set('_', Date.now());
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    const response = await fetch(url, {cache: 'no-store', credentials: 'omit', signal: controller.signal});
-    if (!response.ok) throw Error('연결 응답 오류: ' + response.status);
-    const result = await response.json();
-    if (!result.ok || !Array.isArray(result.rows)) throw Error('유효한 대시보드 데이터가 없습니다.');
-    return result.rows;
-  } finally {
-    clearTimeout(timer);
+  const attempts=dataset==='keywords'?2:1;
+  for(let attempt=0;attempt<attempts;attempt++){
+    const url=new URL(DASHBOARD_FEED_URL);
+    url.searchParams.set('dataset',dataset);url.searchParams.set('_',Date.now()+'-'+attempt);
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),dataset==='keywords'?60000:25000);
+    try{
+      const response=await fetch(url,{cache:'no-store',credentials:'omit',signal:controller.signal});
+      if(!response.ok)throw Error('연결 응답 오류: '+response.status);
+      const result=await response.json();
+      if(!result.ok||!Array.isArray(result.rows))throw Error(result.error||'유효한 대시보드 데이터가 없습니다.');
+      return result.rows;
+    }catch(error){
+      if(attempt===attempts-1)throw Error(controller.signal.aborted?'검색어 조회 시간 초과':error.message);
+    }finally{clearTimeout(timer)}
   }
 }
-async function refresh(){refreshBudget();const b=$('refresh');b.disabled=true;b.textContent='조회 중…';try{const results=await Promise.allSettled([readDashboardFeed('raw'),readDashboardFeed('keywords')]);if(results[0].status!=='fulfilled')throw results[0].reason;keywordRefreshError='';if(results[1].status==='fulfilled'){keywordRows=normalize(results[1].value).filter(r=>r.media.toLowerCase()==='google'&&r['ad type'].toUpperCase()==='SA'&&r.keyword);keywordSource='Google Keywords RAW 실시간'}else{keywordRefreshError=' · 검색어 갱신 실패 · '+(keywordRows===null?'검색어 연결 확인 필요':'이전 검색어 유지')}const data=results[0].value;install(data,'Google Sheets 실시간 조회');$('status').textContent+=' · 전체 광고비 '+num(total(rows).cost)+' · Meta '+num(total(rows.filter(r=>r.media.toLowerCase()==="meta")).cost)+' · 조회 '+new Date().toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'});$('status').textContent+=(keywordRows===null?'':' · 검색어 '+num(keywordRows.length)+'행 (Google Keywords RAW)')+keywordRefreshError;if(view==='compare')compare()}catch(e){$('status').textContent='새로고침 실패 · '+mode+' '+num(rows.length)+'행 유지 · 최신 일자 '+rows.map(r=>r.date).sort().at(-1)+' · 최신 데이터 연결을 확인해 주세요. ('+e.message+')'}finally{b.disabled=false;b.textContent='↻ 데이터 새로고침'}}
-$('refresh').onclick=refresh;$('file').onchange=async e=>{try{install(parseCSV(await e.target.files[0].text()),'CSV 직접 불러오기')}catch(e){$('status').textContent='CSV 오류: '+e.message}};Promise.allSettled(['data.json','keywords.json'].map(path=>fetch(path+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(path+' 조회 실패');return r.json()}))).then(results=>{if(results[0].status!=='fulfilled')throw results[0].reason;if(results[1].status==='fulfilled'){keywordRows=normalize(results[1].value);keywordSource='Google Keywords RAW 저장본'}install(results[0].value,'배포 저장본');switchView(new URLSearchParams(location.search).get('tab')==='keywords'?'keyword':'summary');if(DASHBOARD_FEED_URL)refresh()}).catch(e=>$('status').textContent='데이터 로드 오류: '+e.message);
+async function refresh(){refreshBudget();const b=$('refresh');b.disabled=true;b.textContent='조회 중…';try{const results=await Promise.allSettled([readDashboardFeed('raw'),readDashboardFeed('keywords')]);if(results[0].status!=='fulfilled')throw results[0].reason;keywordRefreshError='';if(results[1].status==='fulfilled'){keywordRows=normalize(results[1].value).filter(r=>r.media.toLowerCase()==='google'&&r['ad type'].toUpperCase()==='SA'&&r.keyword);keywordSource='Google Keywords RAW 실시간'}else{keywordRefreshError=' · 검색어 갱신 실패 ('+results[1].reason.message+') · '+(keywordRows===null?'검색어 연결 확인 필요':'저장된 검색어 유지')}const data=results[0].value;install(data,'Google Sheets 실시간 조회');$('status').textContent+=' · 전체 광고비 '+num(total(rows).cost)+' · Meta '+num(total(rows.filter(r=>r.media.toLowerCase()==="meta")).cost)+' · 조회 '+new Date().toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'});$('status').textContent+=(keywordRows===null?'':' · 검색어 '+num(keywordRows.length)+'행 (Google Keywords RAW)')+keywordRefreshError;if(view==='compare')compare()}catch(e){$('status').textContent='새로고침 실패 · '+mode+' '+num(rows.length)+'행 유지 · 최신 일자 '+rows.map(r=>r.date).sort().at(-1)+' · 최신 데이터 연결을 확인해 주세요. ('+e.message+')'}finally{b.disabled=false;b.textContent='↻ 데이터 새로고침'}}
+$('refresh').onclick=refresh;$('file').onchange=async e=>{try{install(parseCSV(await e.target.files[0].text()),'CSV 직접 불러오기')}catch(e){$('status').textContent='CSV 오류: '+e.message}};Promise.allSettled(['data.json','keywords.json'].map(path=>fetch(path+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(path+' 조회 실패');return r.json()}))).then(results=>{if(results[0].status!=='fulfilled')throw results[0].reason;if(results[1].status==='fulfilled'){keywordRows=normalize(results[1].value);keywordSource='Google Keywords RAW 저장본 (최신 '+keywordRows.map(r=>r.date).sort().at(-1)+')'}install(results[0].value,'배포 저장본');switchView(new URLSearchParams(location.search).get('tab')==='keywords'?'keyword':'summary');if(DASHBOARD_FEED_URL)refresh()}).catch(e=>$('status').textContent='데이터 로드 오류: '+e.message);
 
 function updateKeywordOptions(){let candidates=(keywordRows??rows).filter(r=>r.media.toLowerCase()==='google'&&r['ad type'].toUpperCase()==='SA');for(const [id,key] of [['keywordCampaign','campaign'],['keywordAdset','adset']]){let old=$(id).value;let available=id==='keywordAdset'&&$('keywordCampaign').value?candidates.filter(r=>r.campaign===$('keywordCampaign').value):candidates;let options=[...new Set(available.map(r=>r[key]))].sort();$(id).innerHTML='<option value="">전체</option>'+options.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');$(id).value=options.includes(old)?old:'';}}
 $('keywordCampaign').onchange=()=>{updateKeywordOptions();page=0;render()};$('keywordAdset').onchange=()=>{page=0;render()};$('keywordQuery').oninput=()=>{page=0;render()};$('keywordReset').onclick=()=>{['keywordCampaign','keywordAdset','keywordQuery','search'].forEach(id=>$(id).value='');updateKeywordOptions();page=0;render()};
